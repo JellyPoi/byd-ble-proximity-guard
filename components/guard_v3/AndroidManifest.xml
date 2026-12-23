@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.byd.guard">
+
+    <!-- 只申请必需权限：无后台定位、无 MANAGE_EXTERNAL_STORAGE、无闹钟/无障碍 -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <!-- v12b19：Android 12+ 扫描需要显式声明（3T 是 Android 9，不申请也会授予；为兼容 13+ 一并写上） -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="false">
+
+        <service
+            android:name="com.byd.guard.GuardService"
+            android:exported="false" />
+
+        <!-- v12b17：BootReceiver 除重启服务外，还按开关做一次“首启车控 App + 回桌面”。
+             BOOT_COMPLETED 只能由系统发送，第三方无法伪造该 action。 -->
+        <receiver
+            android:name="com.byd.guard.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v12b19：PendingIntent 扫描的批量结果接收器。exported=false 即可——
+             PendingIntent 由本应用创建，系统投递时按创建者身份执行，不走外部广播通路。 -->
+        <receiver
+            android:name="com.byd.guard.ScanResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.byd.guard.SCAN_RESULT" />
+            </intent-filter>
+        </receiver>
+
+        <!-- v12b17：设置界面（launcher 入口），开关控制开机是否首启车控 App -->
+        <activity
+            android:name="com.byd.guard.SettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.DeviceDefault.Light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- v12b18：桌面只留一个图标（SettingsActivity）。自检页去掉桌面入口声明，
+             改由设置页里的「运行自检」按钮跳转；exported 保持 false。 -->
+        <activity
+            android:name="com.byd.guard.SelfCheckActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+    </application>
+</manifest>

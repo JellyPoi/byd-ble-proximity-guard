@@ -1,0 +1,26 @@
+# build outputs
+build/
+build-*/
+out/
+*.class
+*.dex
+*.apk
+!prebuilt/*.apk
+*.idsig
+*.zip
+
+# local config / keys (never commit)
+local.properties
+*.jks
+*.p12
+*.pfx
+*.pk8
+*.pem
+*.keystore
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
