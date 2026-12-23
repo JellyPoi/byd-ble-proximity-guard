@@ -96,7 +96,7 @@ unlock ack ok → WATCH_FAR（linkPoll 1s 8006；watchFarPoll 500ms）
 
 ### 不做
 - 3T “不优化”测试（用户明确：要在被省电策略管理的条件下实现功能）。
-- 不借 MOD 的 LOCK 12s 放弃：本项目要更长的 15s + 重连重试。
+- 不借 MOD 的 LOCK 12s 放弃：我要更长的 15s + 重连重试。
 
 ## 6. 验收判据（下次走位）
 - 解锁 ack 后若系统杀 App：trace 出现 `FSM: relink start ...` → `root OK` → `cmd=8004 ok=true` → `link mode on` 或心跳 c/r/s=true → 之后 `far by link` → `far stage2` → `9002` → `lock=2`。
