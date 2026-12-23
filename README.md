@@ -65,15 +65,15 @@ prebuilt/
 
 | # | so 文件 | 来历 | 作用（按名称/逆向观察，未逐一消元） |
 |---|---|---|---|
-| 1 | `libmarsxlog.so` | 来自原始 Walk-up Unlock mod 包，**由我改过**（`.dynstr` 追加 `DT_NEEDED`，把自研库挂进加载链） | 官方日志库；被改作启动期加载入口 |
+| 1 | `libmarsxlog.so` | 来自原始 Walk-up Unlock mod 包，**由本人改过**（`.dynstr` 追加 `DT_NEEDED`，把自研库挂进加载链） | 官方日志库；被改作启动期加载入口 |
 | 2 | `libfridagadget.so` | 原始 mod 包 | Frida Gadget（mod 的注入/脚本运行环境） |
-| 3 | `libbsh.so` | **不是 mod 的**：我早期自研的壳 hook 库（`bydshellhook.c` 编译，40,616 B） | 通过 `libmarsxlog` 的 `DT_NEEDED` 随 App 启动进入进程 |
+| 3 | `libbsh.so` | **不是 mod 的**：本人早期自研的壳 hook 库（`bydshellhook.c` 编译，40,616 B） | 通过 `libmarsxlog` 的 `DT_NEEDED` 随 App 启动进入进程 |
 | 4 | `liblsplant.so` | 原始 mod 包 | ART hook 库 LSPlant |
 | 5 | `libxdl.so` | 原始 mod 包 | 跨版本 ELF 符号解析/加载辅助 |
 | 6 | `libhdex.so` | 原始 mod 包 | dex/hook 辅助运行库 |
 | 7–9 | `libtransmap.so`、`libtransmap_ar.so`、`libtransmap_ru.so` | 原始 mod 包 | 原始 mod 的辅助运行库（多语言/资源映射类） |
 
-- **原始 mod 只有 8 个 so**；第 9 个 `libbsh.so` 是我自研的（原始 mod 包 `E:\wbtools\byd_mod_base.apk` 里没有它）。早期为验证“载体”改过 `libmarsxlog.so` 的 `DT_NEEDED`，产物就是 **`BydMod-memfd-signed.apk`（9-so 底包）**；`bridge2/build.sh` 的 `MOD` 参数要的就是这种 9-so 底包，普通原始 mod 包只有 8 个、不能直接当 `MOD`。
+- **原始 mod 只有 8 个 so**；第 9 个 `libbsh.so` 是本人自研的（原始 mod 包 `E:\wbtools\byd_mod_base.apk` 里没有它）。早期为验证“载体”改过 `libmarsxlog.so` 的 `DT_NEEDED`，产物就是 **`BydMod-memfd-signed.apk`（9-so 底包）**；`bridge2/build.sh` 的 `MOD` 参数要的就是这种 9-so 底包，普通原始 mod 包只有 8 个、不能直接当 `MOD`。
 - 上游原始 mod 是 **`shihabal3amri/BYD-Android` 的 Walk-up Unlock**（包内 `com.alamri.proximity`，作者 Shihab Al-Amri）。**该仓库当前已被 GitHub 以 DMCA 屏蔽（2026-09-23，BYD 2026-09-22 投诉），且仓库元数据没有 LICENSE（无许可证 = 默认保留所有权利）**。因此这批 so **不能合法再分发**，本仓库也**不包含**任何 so、mod APK 或改造版底包。
 - 桥接的 `classes2.dex` 只有 `com.byd.bridge.GuardBridge`/`BridgeFgService`，**不含 `com.alamri.proximity.*` 业务类**；复用仅是 native 加载层这一个构建依赖。自己复现需从你已合法获得的包中自备该 9-so 底包，本仓库只提供脚本，不提供二进制。
 
@@ -82,7 +82,7 @@ prebuilt/
 **结论：不能直接构建桥接 APK。** 仓库只含脚本/源码，`bridge2/build.sh` 的 `MOD` 必须指向含那 9 个 so 的底包（原始 mod 只有 8 个，缺自研 `libbsh.so` 也不行）。底包因上述版权/许可证问题不随仓库分发，上游仓库又已被 DMCA 屏蔽，公开网络没有合法下载源。没有底包时：
 
 1. **能做的**：完整阅读/修改/构建**守候端 `guard_v3`**（不依赖底包）；按 `docs/01` 的 FSM/协议/阈值理解方案；用 `docs/02` 自研其它链路。
-2. **推荐替代方向：改成 LSPosed hook 桥接（不用重签/不用 9-so）**。官方 9.16.1/9.19 原包保持官方签名；写一个 LSPosed 模块只注入官方 App 进程，注册 `com.byd.guard.CMD` 广播接收器或在目标方法上 hook，直接反射调官方 `BtKeyService.onSendBtKeyCmd(9001/9002)` 等，替代 `GuardBridge`/`BridgeFgService`；守候端广播协议可保持不变。这样就去掉重打包、签名、9-so 底包三个依赖（我只搭了思路，尚未实现该模块；注意 SecNeo 壳需要在 `Application` 初始化后再加载/调用目标类）。
+2. **推荐替代方向：改成 LSPosed hook 桥接（不用重签/不用 9-so）**。官方 9.16.1/9.19 原包保持官方签名；写一个 LSPosed 模块只注入官方 App 进程，注册 `com.byd.guard.CMD` 广播接收器或在目标方法上 hook，直接反射调官方 `BtKeyService.onSendBtKeyCmd(9001/9002)` 等，替代 `GuardBridge`/`BridgeFgService`；守候端广播协议可保持不变。这样就去掉重打包、签名、9-so 底包三个依赖（本项目只搭了思路，尚未实现该模块；注意 SecNeo 壳需要在 `Application` 初始化后再加载/调用目标类）。
 3. **自备合法底包**：若你本地留存过早期 `BydMod-memfd-signed.apk`（9 so），按 `docs/01` §6.2 的变量传给 `MOD=...` 即可；请勿把它再次公开上传（含第三方二进制）。
 4. **自己重建 native 层**：自研等效加载层 / 做 9 个 so 的最小集消元——目前**未做**，不能保证只带其中某几个能过壳，属于后续工作。
 
@@ -99,20 +99,20 @@ prebuilt/
 
 Copyright (C) 2026 JellyPoi.
 
-我采用 **GPL-3.0**（GNU General Public License v3.0，全文见 `LICENSE`）：你可以自由使用、修改、分发，但**任何分发（包括修改后的衍生作品、打包进其他产物分发）都必须同样以 GPL-3.0 开源并提供完整对应源码**，同时保留版权与许可声明。软件按“现状”提供、不附带担保。
+本项目采用 **GPL-3.0**（GNU General Public License v3.0，全文见 `LICENSE`）：你可以自由使用、修改、分发，但**任何分发（包括修改后的衍生作品、打包进其他产物分发）都必须同样以 GPL-3.0 开源并提供完整对应源码**，同时保留版权与许可声明。软件按“现状”提供、不附带担保。
 
-> 说明：GPL 只约束“复制/修改/分发代码”的行为；如果别人只阅读设计思路、独立重写实现，不复制代码，则不受 GPL 约束（我也是这样参考他人公开设计并独立实现的）。如果你希望连“网络服务形式使用修改版”也强制开源，可改用 AGPL-3.0（这是客户端/模块，GPL-3.0 已覆盖分发场景）。
+> 说明：GPL 只约束“复制/修改/分发代码”的行为；如果别人只阅读设计思路、独立重写实现，不复制代码，则不受 GPL 约束（本项目也是这样参考他人公开设计并独立实现的）。如果你希望连“网络服务形式使用修改版”也强制开源，可改用 AGPL-3.0（这是客户端/模块，GPL-3.0 已覆盖分发场景）。
 > 若后续引入第三方代码，只接受与 GPL-3.0 兼容的许可证（MIT / Apache-2.0 / BSD 等可兼容；GPL-2.0-only 等不兼容）。
 
 ## 设计参考与致谢（未复制代码）
 
-我的判定思路与工程方法曾阅读、参考以下公开资料/开源项目，**全部逻辑为独立实现，仓库不含其代码或二进制文件**：
+本项目的判定思路与工程方法曾阅读、参考以下公开资料/开源项目，**全部逻辑为独立实现，仓库不含其代码或二进制文件**：
 
 - **民间 Walk-up Unlock 方案**（上游仓库 `shihabal3amri/BYD-Android`，包内 `com.alamri.proximity`，作者 Shihab Al-Amri；该仓库现已被 GitHub DMCA 屏蔽、无 LICENSE）：远近距离阈值、两档判近/强档采样、解锁后解除武装（armed）、连接态停扫等**思路参考**。其 Java/smali 代码与 native so **均未包含在本仓库**；9 个 so 的具体来历与不能分发的原因见上文“关于 9 个 native so 的底包”。
 - **比亚迪官方 9.19.0 蓝牙无感（`blecs`）静态分析**：b52 的判近滞回/回执重发/断链退避等设计参考；官方 App/APK/资源/反编译产物均未包含在本仓库。
 - 官方 App 相关协议/常量说明来自对公开安装包的静态分析与真机日志观察，仅以摘要/文档形式记录。
 
-> 注：我在实现完成之后，为对比不同方案，后期曾阅读过 BYDAutoStart 等公开项目；它们**未用于我的设计或实现**，因此不列入参考来源。
+> 注：本项目在实现完成之后，为对比不同方案，后期曾阅读过 BYDAutoStart 等公开项目；它们**未用于本项目的设计或实现**，因此不列入参考来源。
 
 ### 免责声明
 
