@@ -65,7 +65,7 @@ prebuilt/
 
 | # | so 文件 | 来历 | 作用（按名称/逆向观察，未逐一消元） |
 |---|---|---|---|
-| 1 | `libmarsxlog.so` | 来自原始 Walk-up Unlock mod 包，**被我们改过**（`.dynstr` 追加 `DT_NEEDED`，把自研库挂进加载链） | 官方日志库；被改作启动期加载入口 |
+| 1 | `libmarsxlog.so` | 来自原始 Walk-up Unlock mod 包，**由作者改过**（`.dynstr` 追加 `DT_NEEDED`，把自研库挂进加载链） | 官方日志库；被改作启动期加载入口 |
 | 2 | `libfridagadget.so` | 原始 mod 包 | Frida Gadget（mod 的注入/脚本运行环境） |
 | 3 | `libbsh.so` | **不是 mod 的**：本项目早期自研壳 hook 库（`bydshellhook.c` 编译，40,616 B） | 通过 `libmarsxlog` 的 `DT_NEEDED` 随 App 启动进入进程 |
 | 4 | `liblsplant.so` | 原始 mod 包 | ART hook 库 LSPlant |
@@ -73,7 +73,7 @@ prebuilt/
 | 6 | `libhdex.so` | 原始 mod 包 | dex/hook 辅助运行库 |
 | 7–9 | `libtransmap.so`、`libtransmap_ar.so`、`libtransmap_ru.so` | 原始 mod 包 | 原始 mod 的辅助运行库（多语言/资源映射类） |
 
-- **原始 mod 只有 8 个 so**；第 9 个 `libbsh.so` 是我们自己的（原始 mod 包 `E:\wbtools\byd_mod_base.apk` 里没有它）。早期为验证“载体”改过 `libmarsxlog.so` 的 `DT_NEEDED`，产物就是 **`BydMod-memfd-signed.apk`（9-so 底包）**；`bridge2/build.sh` 的 `MOD` 参数要的就是这种 9-so 底包，普通原始 mod 包只有 8 个、不能直接当 `MOD`。
+- **原始 mod 只有 8 个 so**；第 9 个 `libbsh.so` 是作者自研的（原始 mod 包 `E:\wbtools\byd_mod_base.apk` 里没有它）。早期为验证“载体”改过 `libmarsxlog.so` 的 `DT_NEEDED`，产物就是 **`BydMod-memfd-signed.apk`（9-so 底包）**；`bridge2/build.sh` 的 `MOD` 参数要的就是这种 9-so 底包，普通原始 mod 包只有 8 个、不能直接当 `MOD`。
 - 上游原始 mod 是 **`shihabal3amri/BYD-Android` 的 Walk-up Unlock**（包内 `com.alamri.proximity`，作者 Shihab Al-Amri）。**该仓库当前已被 GitHub 以 DMCA 屏蔽（2026-09-23，BYD 2026-09-22 投诉），且仓库元数据没有 LICENSE（无许可证 = 默认保留所有权利）**。因此这批 so **不能合法再分发**，本仓库也**不包含**任何 so、mod APK 或改造版底包。
 - 桥接的 `classes2.dex` 只有 `com.byd.bridge.GuardBridge`/`BridgeFgService`，**不含 `com.alamri.proximity.*` 业务类**；复用仅是 native 加载层这一个构建依赖。自己复现需从你已合法获得的包中自备该 9-so 底包，本仓库只提供脚本，不提供二进制。
 
@@ -101,7 +101,7 @@ Copyright (C) 2026 JellyPoi.
 
 本项目采用 **GPL-3.0**（GNU General Public License v3.0，全文见 `LICENSE`）：你可以自由使用、修改、分发，但**任何分发（包括修改后的衍生作品、打包进其他产物分发）都必须同样以 GPL-3.0 开源并提供完整对应源码**，同时保留版权与许可声明。软件按“现状”提供、不附带担保。
 
-> 说明：GPL 只约束“复制/修改/分发代码”的行为；如果别人只阅读设计思路、独立重写实现，不复制代码，则不受 GPL 约束（我们也正是这样参考了他人公开设计的）。如果你希望连“网络服务形式使用修改版”也强制开源，可改用 AGPL-3.0（本项目为客户端/模块，GPL-3.0 已覆盖分发场景）。
+> 说明：GPL 只约束“复制/修改/分发代码”的行为；如果别人只阅读设计思路、独立重写实现，不复制代码，则不受 GPL 约束（本项目也正是这样参考他人公开设计并独立实现的）。如果你希望连“网络服务形式使用修改版”也强制开源，可改用 AGPL-3.0（本项目为客户端/模块，GPL-3.0 已覆盖分发场景）。
 > 若后续引入第三方代码，只接受与 GPL-3.0 兼容的许可证（MIT / Apache-2.0 / BSD 等可兼容；GPL-2.0-only 等不兼容）。
 
 ## 设计参考与致谢（未复制代码）
