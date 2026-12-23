@@ -52,10 +52,30 @@ prebuilt/
 ## 快速开始（懂行读者）
 
 - **守候端构建**：`cd components/guard_v3 && SIGNING_KEY=key.pk8 SIGNING_CERT=cert.pem bash build.sh`（脚本顶部 JDK/BT 路径可按本机改；需 aapt2/d8/apksigner 与 Python）。
-- **桥接构建**：`cd components/bridge2 && OFFICIAL=官方9.16.1.apk MOD=含9个so的包.apk SIGNING_KEY=key.pk8 SIGNING_CERT=cert.pem bash build.sh`（重打包官方包，约 373 MB）。
+- **桥接构建**：`cd components/bridge2 && OFFICIAL=官方9.16.1.apk MOD=9so底包.apk SIGNING_KEY=key.pk8 SIGNING_CERT=cert.pem bash build.sh`（重打包官方包，约 373 MB）。其中 `MOD` **不是任意“官方修改包”**，必须是含指定 9 个 `lib/arm64-v8a/*.so` 的底包，说明见下方“关于 9 个 native so 的底包”。
 - **源码里的占位符**：车机 BLE MAC 已脱敏为 `XX:XX:XX:XX:XX:XX`（`BleWatcher.CAR_MAC_DEFAULT` 与 `GuardBridge.TARGET_MAC`），使用前换成你车机的 BLE MAC；`TOKEN` 为守候端↔桥接的预共享口令，可自行更换（两端同步）。
 - **安装顺序**：先装同签名的官方 9.16.1 改包（桥接 R14，覆盖前需同证书或卸载旧包），再装守候端 b51/b52。详细命令与权限说明见 `docs/01-技术方案.md`。
 - **状态提示**：b51 是 12-23 在车上准备验证的基线；b52 在 b51 上增加 4 项借鉴优化（见 docs/03），**b52 未实车验收**。预编译 APK 仅方便对照，正式复现请按你的设备自行重编并签名。
+
+## 关于桥接构建用的「含 9 个 so 的底包」（先看这段，不然会一头雾水）
+
+桥接 R14 不是只靠 Java 代码就能跑：它是在**官方 9.16.1 原包**上重打包，并搬入 9 个 `lib/arm64-v8a/` 下的 native 库（“native 接管层”），否则改包会被官方 SecNeo 壳自检杀掉/加载不起来。详细见 `docs/02-逆向发现与协议细节.md` §5。
+
+这 9 个 so 的准确来历（**不是全部来自同一个地方**）：
+
+| # | so 文件 | 来历 | 作用（按名称/逆向观察，未逐一消元） |
+|---|---|---|---|
+| 1 | `libmarsxlog.so` | 来自原始 Walk-up Unlock mod 包，**被我们改过**（`.dynstr` 追加 `DT_NEEDED`，把自研库挂进加载链） | 官方日志库；被改作启动期加载入口 |
+| 2 | `libfridagadget.so` | 原始 mod 包 | Frida Gadget（mod 的注入/脚本运行环境） |
+| 3 | `libbsh.so` | **不是 mod 的**：本项目早期自研壳 hook 库（`bydshellhook.c` 编译，40,616 B） | 通过 `libmarsxlog` 的 `DT_NEEDED` 随 App 启动进入进程 |
+| 4 | `liblsplant.so` | 原始 mod 包 | ART hook 库 LSPlant |
+| 5 | `libxdl.so` | 原始 mod 包 | 跨版本 ELF 符号解析/加载辅助 |
+| 6 | `libhdex.so` | 原始 mod 包 | dex/hook 辅助运行库 |
+| 7–9 | `libtransmap.so`、`libtransmap_ar.so`、`libtransmap_ru.so` | 原始 mod 包 | 原始 mod 的辅助运行库（多语言/资源映射类） |
+
+- **原始 mod 只有 8 个 so**；第 9 个 `libbsh.so` 是我们自己的（原始 mod 包 `E:\wbtools\byd_mod_base.apk` 里没有它）。早期为验证“载体”改过 `libmarsxlog.so` 的 `DT_NEEDED`，产物就是 **`BydMod-memfd-signed.apk`（9-so 底包）**；`bridge2/build.sh` 的 `MOD` 参数要的就是这种 9-so 底包，普通原始 mod 包只有 8 个、不能直接当 `MOD`。
+- 上游原始 mod 是 **`shihabal3amri/BYD-Android` 的 Walk-up Unlock**（包内 `com.alamri.proximity`，作者 Shihab Al-Amri）。**该仓库当前已被 GitHub 以 DMCA 屏蔽（2026-09-23，BYD 2026-09-22 投诉），且仓库元数据没有 LICENSE（无许可证 = 默认保留所有权利）**。因此这批 so **不能合法再分发**，本仓库也**不包含**任何 so、mod APK 或改造版底包。
+- 桥接的 `classes2.dex` 只有 `com.byd.bridge.GuardBridge`/`BridgeFgService`，**不含 `com.alamri.proximity.*` 业务类**；复用仅是 native 加载层这一个构建依赖。自己复现需从你已合法获得的包中自备该 9-so 底包，本仓库只提供脚本，不提供二进制。
 
 ## 已知限制
 
@@ -66,7 +86,7 @@ prebuilt/
 
 ## 许可证
 
-Copyright (C) 2026 BydProxGuard contributors.
+Copyright (C) 2026 JellyPoi.
 
 本项目采用 **GPL-3.0**（GNU General Public License v3.0，全文见 `LICENSE`）：你可以自由使用、修改、分发，但**任何分发（包括修改后的衍生作品、打包进其他产物分发）都必须同样以 GPL-3.0 开源并提供完整对应源码**，同时保留版权与许可声明。软件按“现状”提供、不附带担保。
 
@@ -77,9 +97,10 @@ Copyright (C) 2026 BydProxGuard contributors.
 
 本项目的判定思路与工程方法曾阅读、参考以下公开资料/开源项目，**全部逻辑为独立实现，仓库不含其代码或二进制文件**：
 
-- **BYDAutoStart**（https://github.com/On-dream/BYDAutoStart ，GPL-3.0）：BLE 接近判定、解锁后的离车抑制窗口、落锁会话/退避等设计思路参考；未复制其 Kotlin/Java 源码、未包含其 APK/so。
-- **民间 proximity mod 方案**（`com.alamri.proximity`，公开讨论/分析资料）：远近距离阈值、解锁解除武装（armed）、连接态停扫等思路参考；其代码与 9 个 native so 均未包含在本仓库，构建说明只要求使用者自行提供合法底包。
-- 官方 App 相关协议/常量说明来自对公开安装包的静态分析与真机日志观察，仅以摘要/文档形式记录，仓库不分发官方 APK、反编译产物或受版权保护的资源。
+- **民间 Walk-up Unlock 方案**（上游仓库 `shihabal3amri/BYD-Android`，包内 `com.alamri.proximity`，作者 Shihab Al-Amri；该仓库现已被 GitHub DMCA 屏蔽、无 LICENSE）：远近距离阈值、两档判近/强档采样、解锁后解除武装（armed）、连接态停扫等**思路参考**。其 Java/smali 代码与 native so **均未包含在本仓库**；9 个 so 的具体来历与不能分发的原因见上文“关于 9 个 native so 的底包”。
+- **比亚迪官方 9.19.0 蓝牙无感（`blecs`）静态分析**：b52 的判近滞回/回执重发/断链退避等设计参考；官方 App/APK/资源/反编译产物均未包含在本仓库。
+- 官方 App 相关协议/常量说明来自对公开安装包的静态分析与真机日志观察，仅以摘要/文档形式记录。
+- （前期对比阅读过 BYDAutoStart 等公开项目，但**其内容是在本项目实现完成之后才阅读，仅用于方案对比，未用于本项目设计/代码**，故不作为本项目参考来源。）
 
 ### 免责声明
 
