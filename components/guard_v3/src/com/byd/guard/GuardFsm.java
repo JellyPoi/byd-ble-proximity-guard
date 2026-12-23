@@ -139,6 +139,10 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
     private int linkPollFail;
     private int linkPollEvalTries;
     private long linkPollLastRepAt;
+    // v12b53：链路 RSSI 源样本去重（reply.at - rssiAge）与 stage2 独立计时起点
+    private long lastLinkPollSampleAt = -1L;
+    private long lastFarSampleAt = -1L;
+    private long farStage2StartAt = 0L;
     private long linkPollLogAt;
     private long linkPollPausedUntil;
     private volatile boolean linkPollOn;
@@ -265,11 +269,13 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
     private final Runnable lockAckCheck = new Runnable() {@Override // java.lang.Runnable
         public void run() {
             BridgeClient.Reply replyLastLockWithin = GuardFsm.this.bridge.lastLockWithin(5000L);
-            if (replyLastLockWithin == null) {
-                if (retryLockAck("missing")) {
+            // v12b53：回执时间必须 >= 本次 lockSentAt（原来不查 at，5s 窗口可能读到上一次 9002 的旧 ok 回执）
+            if (replyLastLockWithin == null || replyLastLockWithin.at < GuardFsm.this.lockSentAt) {
+                String why = replyLastLockWithin == null ? "missing" : "stale";
+                if (retryLockAck(why)) {
                     return;
                 }
-                Trace.w("FSM: lock ack missing twice (no retry left)");
+                Trace.w("FSM: lock ack " + why + " twice (no retry left)");
                 return;
             }
             if (replyLastLockWithin.ok) {
@@ -579,7 +585,7 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
     };
     private final Runnable watchFarPoll = new Runnable() {@Override // java.lang.Runnable
         public void run() {
-            boolean z;
+            boolean z = false;
             String str;
             if (!GuardFsm.this.started || GuardFsm.this.state != State.WATCH_FAR || GuardFsm.this.lockIssued || GuardFsm.this.lockPullStarted) {
                 return;
@@ -606,7 +612,9 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
             }
             boolean z2 = jMsSinceLastSeen <= 10000;
             int iDecisionRssi = GuardFsm.this.ble.decisionRssi();
-            if (!GuardFsm.this.farSuppressed() || z2) {
+            // v12b53：原条件 !farSuppressed() || z2 在 z2（10s 内有广播）为真时恒真，使 abort 后 30s 抑制对广播判远失效；
+            // 改为真正只在非抑制期判远（覆盖下面链路/广播/无广播全部判远分支）。
+            if (!GuardFsm.this.farSuppressed()) {
                 // GATT 已连上 -> 车端停止广播是协议行为，"无广播"不能作为判远证据；此时只认链路 rssi（DESIGN-v6 §11.2）。
                 // v12b44：① 连接态改用"新鲜心跳"刷新（心跳死或 conn=false 即视为已断开，并清掉残留的 linkConnected 标志，
                 //            否则 GATT 断了以后会被旧标志一直卡在 connected 分支）；
@@ -647,7 +655,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
                         GuardFsm.this.watchDepartSince = 0L;
                         str = "rssi=" + iDecisionRssi + " still near";
                     }
-                    z = false;
+                    // v12b53（审计修复 P0）：原此处有一行孤立的 z = false，把上面算好的广播判远结论无条件覆盖成 false，
+                    // 导致断链但 10s 内仍有广播时广播 RSSI 判远是死代码。删除该覆盖。
                 } else {
                     GuardFsm.this.watchDepartSince = 0L;
                     z = jMsSinceLastSeen >= 10000;
@@ -733,7 +742,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
         public void run() {
             if (GuardFsm.this.started && GuardFsm.this.farStage2 && GuardFsm.this.state == State.WATCH_FAR && !GuardFsm.this.lockIssued) {
                 long jElapsedRealtime = SystemClock.elapsedRealtime();
-                if (jElapsedRealtime - GuardFsm.this.lockPullAt < 10000) {
+                // v12b53：stage2 的 10s 窗口从 stage2 开始时刻计（原从 lockPullAt 计，lockPull 等连接耗时过长会吃掉 stage2 预算）
+                if (jElapsedRealtime - GuardFsm.this.farStage2StartAt < 10000) {
                     GuardFsm.this.bridge.sendRssi();
                     GuardFsm.this.h.removeCallbacks(GuardFsm.this.farLinkEval);
                     GuardFsm.this.h.postDelayed(GuardFsm.this.farLinkEval, 300L);
@@ -741,7 +751,7 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
                     GuardFsm.this.h.postDelayed(GuardFsm.this.farLinkPoll, 500L);
                     return;
                 }
-                Trace.e("FSM: far stage2 timeout (" + (jElapsedRealtime - GuardFsm.this.lockPullAt) + "ms, 10s after pull) -> lock unconfirmed");
+                Trace.e("FSM: far stage2 timeout (" + (jElapsedRealtime - GuardFsm.this.farStage2StartAt) + "ms in stage2) -> lock unconfirmed");
                 GuardFsm.this.farStage2 = false;
                 GuardFsm.this.h.removeCallbacks(GuardFsm.this.farLinkEval);
                 GuardFsm.this.fireLockResult(2, "far stage2 timeout");
@@ -755,6 +765,16 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
                 return;
             }
             GuardFsm.this.farLastRepAt = replyLastRssiWithin.at;
+            // v12b53：非 ok / rssi_timeout 样本不计入 stage2；节流缓存回放（同一源样本时刻）去重
+            if (!replyLastRssiWithin.ok || (replyLastRssiWithin.err != null && replyLastRssiWithin.err.startsWith("rssi_timeout"))) {
+                Trace.w("FSM: far stage2 rssi not ok err=" + replyLastRssiWithin.err + ", sample dropped");
+                return;
+            }
+            long srcSampleAt = replyLastRssiWithin.rssiAge >= 0L ? replyLastRssiWithin.at - replyLastRssiWithin.rssiAge : replyLastRssiWithin.at;
+            if (srcSampleAt == GuardFsm.this.lastFarSampleAt) {
+                return;
+            }
+            GuardFsm.this.lastFarSampleAt = srcSampleAt;
             if (replyLastRssiWithin.rssi != -1000) {
                 GuardFsm.this.onFarLinkSample(replyLastRssiWithin.rssi, SystemClock.elapsedRealtime());
                 return;
@@ -839,6 +859,18 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
             }
             GuardFsm.this.linkPollLastRepAt = replyLastRssiWithin.at;
             GuardFsm.this.linkPollEvalTries = 0;
+            // v12b53：rssi_timeout（ok=false 但带缓存旧值，GuardBridge L983）不当有效样本
+            if (replyLastRssiWithin.err != null && replyLastRssiWithin.err.startsWith("rssi_timeout")) {
+                GuardFsm.this.linkPollFail++;
+                Trace.w("FSM: link poll rssi timeout err=" + replyLastRssiWithin.err + " (" + GuardFsm.this.linkPollFail + "/" + LINK_POLL_MAX_FAIL + ")");
+                return;
+            }
+            // v12b53：桥接 1s 节流会回放缓存值；按样本产生时刻(reply.at - rssiAge)去重，避免同一读数重复累加弱连击/中值
+            long srcSampleAt = replyLastRssiWithin.rssiAge >= 0L ? replyLastRssiWithin.at - replyLastRssiWithin.rssiAge : replyLastRssiWithin.at;
+            if (srcSampleAt == GuardFsm.this.lastLinkPollSampleAt) {
+                return;
+            }
+            GuardFsm.this.lastLinkPollSampleAt = srcSampleAt;
             if (replyLastRssiWithin.rssi == BridgeClient.RSSI_UNKNOWN) {
                 GuardFsm.this.linkPollFail++;
                 Trace.w("FSM: link poll rssi unknown age=" + replyLastRssiWithin.rssiAge + "ms (" + GuardFsm.this.linkPollFail + "/" + LINK_POLL_MAX_FAIL + ")");
@@ -908,6 +940,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
         }
         this.unlockIssued = false;
         this.issueRetried = false;
+        // v12b53：解锁未确认退出后重新允许下一次解锁（配合后续 onMotion 恢复 ARMED）
+        this.unlockArmed = true;
         this.lockIssued = false;
         resetLockVerify();
         clearIssuedState();
@@ -1165,6 +1199,7 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
             }
             this.watchDepartSince = 0L;
             this.watchLinkWeakStreak = 0;
+            this.lastLinkPollSampleAt = -1L;
             this.linkPollWinLen = 0;
             this.lockPullStarted = false;
             this.lockPullAt = 0L;
@@ -1193,6 +1228,10 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
     
     public void beginLockPull(String str) {
         if (!this.started || this.lockIssued || this.lockPullStarted) {
+            return;
+        }
+        if (this.farSuppressed()) {
+            Trace.i("FSM: lock pull suppressed (within 30s after abort), why=" + str);
             return;
         }
         if (this.state != State.WATCH_FAR) {
@@ -1255,6 +1294,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
     
     public void beginFarStage2(long j) {
         this.farStage2 = true;
+        this.farStage2StartAt = SystemClock.elapsedRealtime();
+        this.lastFarSampleAt = -1L;
         this.farWinLen = 0;
         this.farStreak = 0;
         this.farLastRepAt = 0L;
@@ -1356,6 +1397,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
         this.watchDepartSince = 0L;
         this.unlockIssued = false;
         this.issueRetried = false;
+        // v12b53：退出 WATCH_FAR 收尾统一恢复解锁武装（原只 WATCH_FAR 超时路径会带着 unlockArmed=false 退到 IDLE 导致后续近忽略）
+        this.unlockArmed = true;
         this.lockIssued = false;
         resetLockVerify();
         clearIssuedState();
@@ -1484,12 +1527,19 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
         this.unlockArmed = !this.unlockIssued;
         this.quietSince = 0L;
         Trace.i("FSM: unlock armed=" + this.unlockArmed + " (start)");
-        setState(State.ARMED, "service start");
         this.armGate.start();
-        this.h.removeCallbacks(this.linkProbe);
-        this.h.postDelayed(this.linkProbe, 2000L);
         this.linkPollFail = 0;
         this.linkPollPausedUntil = 0L;
+        if (this.unlockIssued) {
+            // v12b53：进程在已解锁未上锁会话中被杀重启——恢复 WATCH_FAR 继续判远上锁（原退回 ARMED 且 unlockArmed=false 会失去该会话上锁）
+            Trace.i("FSM: restored active unlock session -> enter WATCH_FAR instead of ARMED");
+            enterWatchFar("restore issued");
+            Trace.i("FSM: started, comp=" + this.comp);
+            return;
+        }
+        setState(State.ARMED, "service start");
+        this.h.removeCallbacks(this.linkProbe);
+        this.h.postDelayed(this.linkProbe, 2000L);
         this.h.removeCallbacks(this.linkPoll);
         this.h.postDelayed(this.linkPoll, 500L);
         Trace.i("FSM: started, comp=" + this.comp);
@@ -2219,6 +2269,8 @@ public class GuardFsm implements ArmGate.Callback, BleWatcher.Callback {
         this.h.removeCallbacks(this.unlockAckCheck);
         this.unlockIssued = false;
         this.issueRetried = false;
+        // v12b53：HOLD 退出同样恢复解锁武装
+        this.unlockArmed = true;
         this.lockIssued = false;
         resetLockVerify();
         clearIssuedState();
