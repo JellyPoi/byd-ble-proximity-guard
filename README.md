@@ -77,6 +77,17 @@ prebuilt/
 - 上游原始 mod 是 **`shihabal3amri/BYD-Android` 的 Walk-up Unlock**（包内 `com.alamri.proximity`，作者 Shihab Al-Amri）。**该仓库当前已被 GitHub 以 DMCA 屏蔽（2026-09-23，BYD 2026-09-22 投诉），且仓库元数据没有 LICENSE（无许可证 = 默认保留所有权利）**。因此这批 so **不能合法再分发**，本仓库也**不包含**任何 so、mod APK 或改造版底包。
 - 桥接的 `classes2.dex` 只有 `com.byd.bridge.GuardBridge`/`BridgeFgService`，**不含 `com.alamri.proximity.*` 业务类**；复用仅是 native 加载层这一个构建依赖。自己复现需从你已合法获得的包中自备该 9-so 底包，本仓库只提供脚本，不提供二进制。
 
+### 没有 9-so 底包，能构建吗？（复现边界与替代路径）
+
+**结论：不能直接构建桥接 APK。** 仓库只含脚本/源码，`bridge2/build.sh` 的 `MOD` 必须指向含那 9 个 so 的底包（原始 mod 只有 8 个，缺自研 `libbsh.so` 也不行）。底包因上述版权/许可证问题不随仓库分发，上游仓库又已被 DMCA 屏蔽，公开网络没有合法下载源。没有底包时：
+
+1. **能做的**：完整阅读/修改/构建**守候端 `guard_v3`**（不依赖底包）；按 `docs/01` 的 FSM/协议/阈值理解方案；用 `docs/02` 自研其它链路。
+2. **推荐替代方向：改成 LSPosed hook 桥接（不用重签/不用 9-so）**。官方 9.16.1/9.19 原包保持官方签名；写一个 LSPosed 模块只注入官方 App 进程，注册 `com.byd.guard.CMD` 广播接收器或在目标方法上 hook，直接反射调官方 `BtKeyService.onSendBtKeyCmd(9001/9002)` 等，替代 `GuardBridge`/`BridgeFgService`；守候端广播协议可保持不变。这样就去掉重打包、签名、9-so 底包三个依赖（本项目只搭了思路，尚未实现该模块；注意 SecNeo 壳需要在 `Application` 初始化后再加载/调用目标类）。
+3. **自备合法底包**：若你本地留存过早期 `BydMod-memfd-signed.apk`（9 so），按 `docs/01` §6.2 的变量传给 `MOD=...` 即可；请勿把它再次公开上传（含第三方二进制）。
+4. **自己重建 native 层**：自研等效加载层 / 做 9 个 so 的最小集消元——目前**未做**，不能保证只带其中某几个能过壳，属于后续工作。
+
+> 所以请把本仓库定位为：**方案源码 + 文档 + 守候端可构建**；**桥接 APK 的构建脚本齐全但需要你自备不可公开分发的 9-so 底包**，不是“clone 下来就能一键出完整两件套”。
+
 ## 已知限制
 
 - 要求 root；无 root 方案已废弃（无法后台拉起官方 App、无法注入/反射官方接口、无法绕过 OEM 启动拦截）。
