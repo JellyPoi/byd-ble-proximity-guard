@@ -5,7 +5,7 @@
 > 性质：个人技术研究，非官方方案。解锁/上锁涉及车辆控制安全，使用或二次开发前请自行评估风险并仅在自有车辆上测试。
 
 > ## 🧊 项目状态：已冻结（2026-12-24，维护模式 / maintenance-only）
-> **本仓库这条“守候端 App + 重打包官方包内嵌桥接”路线正式冻结：只做必要的 bug 修复，不再新增功能；后续方向改为「独立守候端 App + LSPosed 模块注入官方原签 9.19 包」（不改包、不重签），新仓库：<https://github.com/JellyPoi/byd-ble-proximity-lsp>（探索中）。**
+> **本仓库这条「守候端 App + 重打包官方 9.16.1 包内嵌 GuardBridge 桥接」路线正式冻结：只做必要的 bug 修复，不再新增功能。后续方向改为新仓库：<https://github.com/JellyPoi/byd-ble-proximity-lsp>（探索中）——「独立守候端 App + LSPosed 模块注入官方原签 9.19.0 原包（不改包、不重签、不重打包；无桥接 APK、无 9 个 so）」；同样需要 root（Magisk/KernelSU + Zygisk Next + LSPosed），不是无 root 方案。该线截至 2026-12-25 已在 3T（LineageOS 22.2 / Android 15）跑通注入与 BLE 类探测（E1–E3），细节以新仓库 STATE.md / docs/12 为准。**
 >
 > 冻结版基线 = 守候端 **b53（vc59 / 1.2b53）**，也是本线最后一个版本：
 > - **b51**：WATCH_FAR 断链自愈（root am 拉起 + 8004 重连）、lock pull 阶段补发 8004 与 15s 等待、断链重置 lastSeen；
@@ -86,7 +86,8 @@ prebuilt/
 **结论：不能直接构建桥接 APK。** 仓库只含脚本/源码，`bridge2/build.sh` 的 `MOD` 必须指向含那 9 个 so 的底包（原始 mod 只有 8 个，缺自研 `libbsh.so` 也不行）。底包因上述版权/许可证问题不随仓库分发，上游仓库又已被 DMCA 屏蔽，公开网络没有合法下载源。没有底包时：
 
 1. **能做的**：完整阅读/修改/构建**守候端 `guard_v3`**（不依赖底包）；按 `docs/01` 的 FSM/协议/阈值理解方案；用 `docs/02` 自研其它链路。
-2. **推荐替代方向：改成 LSPosed hook 桥接（不用重签/不用 9-so）**。官方 9.16.1/9.19 原包保持官方签名；写一个 LSPosed 模块只注入官方 App 进程，注册 `com.byd.guard.CMD` 广播接收器或在目标方法上 hook，直接反射调官方 `BtKeyService.onSendBtKeyCmd(9001/9002)` 等，替代 `GuardBridge`/`BridgeFgService`；守候端广播协议可保持不变。这样就去掉重打包、签名、9-so 底包三个依赖（本项目只搭了思路，尚未实现该模块；注意 SecNeo 壳需要在 `Application` 初始化后再加载/调用目标类）。
+2. **推荐替代方向：改成 LSPosed 模块 hook 官方原包**（不重签、不再需要 9-so；官方 9.16.1 / 9.19.0 原包保持官方签名）。写一个 LSPosed 模块只注入官方 App 进程，在目标方法上 hook 或反射调用官方 BLE 钥匙类（`BtKeyService` 等；发 9001/9002、读 RSSI 等），替掉 `GuardBridge`/`BridgeFgService`；守候端协议可保留。这样就去掉重打包、签名、9-so 底包三个依赖。（注意 SecNeo 壳需要在 `Application` 初始化之后再加载/调用目标类。）
+   - 该方向已在新仓库 `byd-ble-proximity-lsp` 推进：截至 2026-12-25，3T（LineageOS 22.2 / Android 15）上 LSPosed 2.2.3 + `BydProxMod` 已注入官方原签 9.19.0 并通过 BLE 类探测（E2/E3，见新仓库 docs/10）；Android 9 上同样注入会被壳的 Xposed 检测杀掉（新仓库 docs/09）。同样需要 root（Magisk + Zygisk Next + LSPosed）。
 3. **自备合法底包**：若你本地留存过早期 `BydMod-memfd-signed.apk`（9 so），按 `docs/01` §6.2 的变量传给 `MOD=...` 即可；请勿把它再次公开上传（含第三方二进制）。
 4. **自己重建 native 层**：自研等效加载层 / 做 9 个 so 的最小集消元——目前**未做**，不能保证只带其中某几个能过壳，属于后续工作。
 
